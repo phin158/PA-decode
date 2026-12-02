@@ -8,6 +8,7 @@ if [ ! -d "$ASOT_DIR" ]; then
 fi
 git -C "$ASOT_DIR" checkout -q "$COMMIT"
 echo "ASOT at $(git -C "$ASOT_DIR" rev-parse --short HEAD)"
+python scripts/patch_asot_formula.py "$ASOT_DIR"
 if [ "$1" != "--no-pip" ]; then
     python -m pip install -r requirements.txt
 fi
