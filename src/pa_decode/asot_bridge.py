@@ -41,6 +41,40 @@ os.environ.setdefault('WANDB_MODE', 'disabled')
 
 import asot  # noqa: E402,F401
 
+# ---------------------------------------------------------------------------------------------------------------------
+# "ASOT paper" mode (experiment E7, docs/preregistration_extra.md). Two places where the ASOT paper and the authors'
+# code differ can be switched to the paper; the default (1, 1) is the authors' code, used for all main results.
+#   PA_GW_SCALE = 2 : weight of the GW term as written in the paper. The code's gradient alpha*Cv T Ca + (1-alpha)*C is
+#                     the gradient of (1-alpha)<C,T> + (alpha/2)<Cv T Ca,T>; the paper writes alpha<Cv T Ca,T>, whose
+#                     gradient is 2*alpha*Cv T Ca + (1-alpha)*C. asot.grad_fgw is replaced, so the authors' training
+#                     (pseudo-labels), the authors' test step and our decoders all use the same convention.
+#   PA_TEST_RHO = 0 : no temporal prior rho*R in the cost at test time (the paper only mentions it for the
+#                     pseudo-labels of training; the code also adds it at test time).
+GW_SCALE = float(os.environ.get('PA_GW_SCALE', '1'))
+TEST_RHO = int(os.environ.get('PA_TEST_RHO', '1'))
+_grad_fgw_code = asot.grad_fgw
+
+
+def _grad_fgw(T, cost_matrix, alpha, Cv):
+    g = _grad_fgw_code(T, cost_matrix, alpha, Cv)
+    if GW_SCALE != 1.:
+        g = g + (GW_SCALE - 1.) * alpha * asot.mult_Cv(Cv, T.sum(dim=2, keepdim=True) - T)
+    return g
+
+
+asot.grad_fgw = _grad_fgw
+
+
+def convention_tag(models=False):
+    """'' for the authors' code; otherwise a suffix used in cache file names, so the conventions never mix.
+    Trained models only depend on the GW weight (the temporal prior is always used for the pseudo-labels)."""
+    t = ''
+    if GW_SCALE != 1.:
+        t += f'_gw{GW_SCALE:g}'
+    if not TEST_RHO and not models:
+        t += '_norho'
+    return t
+
 
 def load_training_modules():
     """Modules that need pytorch-lightning / wandb (only for training and evaluation of the unsupervised pipeline)."""

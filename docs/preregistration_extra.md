@@ -76,3 +76,22 @@ If PEOT cannot be trained within the Kaggle limits, the reason is reported inste
   codebook; the trained K = 23 is used.
 - E6, decoding: the GCN of `test.py` on the chain graph is computed in an equivalent tridiagonal form (checked against
   the authors' dense form); our decoding with λ = 0.01 must reproduce the evaluation printed by `train.py`.
+
+## E7 – ASOT as written in the paper instead of the authors' code (added 2026-12-02, before running)
+
+**Question.** The ASOT paper and the authors' code differ. (a) The paper writes the GW term as α⟨CᵛTCᵃ, T⟩, whose
+gradient is 2αCᵛTCᵃ; the code uses the gradient αCᵛTCᵃ, i.e. GW weight α/2 (checked with autograd,
+`solver.check_gw_gradient`). (b) The paper mentions the temporal prior ρR only for the pseudo-labels of training; the
+code also adds it at test time. All results so far use the code. Our advisor asked for the ASOT pipeline implemented
+as the paper describes it. Does the conclusion of Table III still hold?
+
+**Design.** ASOT is trained again (all five settings, seeds 0–9, same hyper-parameters) with the GW weight of the paper,
+in the pseudo-labels of training and in every decoding (`PA_GW_SCALE=2`). The temporal prior at test time is a run
+option (`PA_TEST_RHO`, 1 = kept as in the code, 0 = removed as in a literal reading of the paper); the value used is
+written in the results. PA-decode then uses the same grid, the same 2-fold selection and the same metrics (F1 as in the
+authors' evaluation code). As in Table III, the best run of PA-decode in each setting is compared with the published ASOT
+results (Table 1 of Xu & Gould); the mean over runs and ASOT (λ = 0.01) trained and decoded by us are reported as well.
+
+**Criterion.** The conclusion of Table III is unchanged if the best run of PA-decode (paper version) is above the
+published ASOT MoF on the four comparable settings (Breakfast, 50 Salads Mid, 50 Salads Eval, Desktop Assembly). YTI is
+reported but not compared (reconstructed labels). Check: the code version must reproduce the values of Table III.

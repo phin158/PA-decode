@@ -14,7 +14,8 @@ from .data import make_ds
 
 def model_path(exp, ds, act, seed):
     # the number of epochs is part of the file name, so smoke-test models never mix with real ones
-    return exp.path('models', f'{ds}_{act}_s{seed}_ne{exp.paper[ds]["ne"]}.pt')
+    from .asot_bridge import convention_tag
+    return exp.path('models', f'{ds}_{act}_s{seed}_ne{exp.paper[ds]["ne"]}{convention_tag(models=True)}.pt')
 
 
 def check_hparams(exp, h, ds, act):

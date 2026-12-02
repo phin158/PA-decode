@@ -10,6 +10,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from . import asot_bridge
 from .asot_bridge import asot
 from .config import TAU_MM
 
@@ -88,7 +89,8 @@ def video_cost(m, feat, device):
         f = F.normalize(m.mlp(x.reshape(-1, x.shape[-1])).reshape(B, T, D), dim=-1)
     tp = asot.temporal_prior(T, m.n_clusters, m.rho, device)
     cost = 1. - f @ m.clusters.T.unsqueeze(0)
-    cost += tp
+    if asot_bridge.TEST_RHO:
+        cost += tp
     codes = torch.exp(f @ m.clusters.T / m.temp)
     codes = codes / codes.sum(dim=-1, keepdim=True)
     return cost, codes[0]
@@ -116,6 +118,25 @@ def check_nu_int(seed=0):
             assert np.all(raw <= np.maximum(ph, a_) + 1e-12) and np.all(raw >= np.minimum(ph, a_) - 1e-12)
         assert np.allclose(nu_int(np.full(K_, 1. / K_), K_), np.full(K_, 1. / K_))
     print('OK [PA-integral]: closed form matches numerical integration (< 1e-6); uniform pihat -> uniform target')
+
+
+def check_gw_gradient(cost, kw, device, tag=''):
+    """The GW gradient used by every solver equals the autograd gradient of (1-alpha)<C,T> + (s*alpha/2)<CvTCa,T>, with
+    s = asot_bridge.GW_SCALE (float64, random plan): s = 1 is the authors' code, s = 2 the formula of the ASOT paper."""
+    N, K = cost.shape[1], cost.shape[2]
+    g_ = torch.Generator(device='cpu').manual_seed(0)
+    T = torch.rand((1, N, K), generator=g_, dtype=torch.float64).to(device)
+    T = (T / T.sum(2, keepdim=True) / N).requires_grad_()
+    C = cost.double()
+    Cv = asot.construct_Cv_filter(N, kw['radius'], device).double()
+    a, s = kw['alpha'], asot_bridge.GW_SCALE
+    f = (1 - a) * (C * T).sum() + s * a / 2 * (asot.mult_Cv(Cv, T.sum(2, keepdim=True) - T) * T).sum()
+    ref = torch.autograd.grad(f, T)[0]
+    err = (asot.grad_fgw(T.detach(), C, a, Cv) - ref).abs().max().item()
+    assert err < 1e-9, (tag, err)
+    conv = "authors' code (GW weight alpha/2)" if s == 1 else f'ASOT paper formula (GW weight {s / 2:g}*alpha)'
+    print(f'OK [{tag}]: GW gradient == autograd of the objective, {conv}; temporal prior at test: '
+          f'{"yes" if asot_bridge.TEST_RHO else "no"}; max diff {err:.1e}')
 
 
 def check_against_asot(cost, kw, lfe, device, lams=(0.005, 0.01, 0.04), tag=''):

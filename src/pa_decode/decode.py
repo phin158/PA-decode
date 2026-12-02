@@ -20,7 +20,8 @@ import torch
 from . import config as cfg
 from .data import make_ds
 from .metrics import conf_mat, hungarian
-from .solver import segment_asot_pa, segment_asot_mm, nu_int, video_cost, check_against_asot, check_minmax, check_nu_int
+from . import asot_bridge
+from .solver import segment_asot_pa, segment_asot_mm, nu_int, video_cost, check_against_asot, check_minmax, check_nu_int, check_gw_gradient
 from .train import load_model
 
 CFGS = [dict(kind='base', lam=l, w=0., src='-') for l in cfg.LAMBDAS]
@@ -65,6 +66,8 @@ def decode_path(exp, ds, act, seed):
     key = [CFGS, exp.eval_kw(ds), cfg.LAM_PAPER, _gt_hash(exp, ds, act), exp.paper[ds]['ne'], cfg.TAU_MM]
     if getattr(exp, 'backbone', 'asot') != 'asot':
         key.append(exp.backbone)
+    if asot_bridge.convention_tag():
+        key.append(asot_bridge.convention_tag())
     tag = hashlib.md5(json.dumps(key).encode()).hexdigest()[:8]
     return exp.path('decode', f'{ds}_{act}_s{seed}_{tag}.npz')
 
@@ -167,6 +170,7 @@ def run_solver_checks(exp):
             print(f'{ds}: PEOT GCN tridiagonal vs dense max diff {check_embed(m, feat, exp.device):.2e}')
         cost, codes = video_cost(m, feat, exp.device)
         kw = exp.eval_kw(ds)
+        check_gw_gradient(cost, kw, exp.device, tag=ds)
         check_against_asot(cost, kw, cfg.COMMON['lfe'], exp.device, tag=ds)
         check_minmax(cost, codes, kw, exp.device, tag=ds)
         del m, cost
