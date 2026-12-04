@@ -17,38 +17,25 @@ solver unchanged and only replaces the target of the KL term:
   from the codes (mean soft assignment, `codes`) or from the ASOT transport plan (mean column mass, `plan`).
 - `(λ, w, source)` is selected by **2-fold cross-validation** over videos. One configuration is shared by all
   activities of a dataset.
-- The main baseline is **ASOT-λ**, which is ASOT with `λ` selected by the same procedure. Both methods use the same
-  models and the same seeds.
+- With `w = 0`, PA-decode is exactly ASOT. PA-decode is compared with the results published in the ASOT paper.
 
 <p align="center"><img src="docs/overview.png" width="85%"></p>
 
 ## Results
 
-Full protocol, averaged over 10 seeds (10 independently trained ASOT models per activity). The values are MoF / F1 / mIoU (%).
+Comparison with the published ASOT results under the Full protocol (Table III of our paper). The values are
+MoF / F1 / mIoU (%). The numbers of the other unsupervised methods are given in Table III of the paper, taken from
+Table 1 of ASOT.
 
-| Method | Breakfast | YTI† | 50 Salads Mid | 50 Salads Eval | Desktop Assembly |
+| Method | Breakfast | YTI | 50 Salads Mid | 50 Salads Eval | Desktop Assembly |
 |---|---|---|---|---|---|
-| ASOT (paper, single run) | 56.1 / 38.3 / 18.6 | 52.9 / 35.1 / 24.7 | 46.2 / 37.4 / 24.9 | 59.3 / 53.6 / 30.1 | 70.4 / 68.0 / 45.9 |
-| ASOT (paper, 5-run avg.) | – | – | 43.0 | 56.4 | 62.9 |
-| ASOT, reproduced | 56.01 / 37.66 / 17.91 | 46.33 / 33.89 / 23.07 | 43.37 / 35.99 / 23.56 | 55.94 / 53.02 / 28.75 | 61.30 / 61.64 / 39.82 |
-| ASOT-λ | 56.05 / 37.65 / 17.91 | 46.34 / 34.12 / 23.32 | 44.29 / 38.17 / 25.08 | 56.08 / 53.33 / 28.99 | 62.50 / 64.50 / 41.77 |
-| **PA-decode (ours)** | 56.52 / 37.39 / 17.92 | 46.52 / 33.77 / 22.79 | 44.63 / 37.50 / 24.42 | 59.13 / 55.55 / 29.27 | 64.25 / 65.61 / 42.43 |
+| ASOT (published) | 56.1 / 38.3 / 18.6 | 52.9 / 35.1 / 24.7 | 46.2 / 37.4 / 24.9 | 59.3 / 53.6 / 30.1 | 70.4 / 68.0 / 45.9 |
+| **PA-decode (ours)** | 58.54 / 38.51 / 17.67 | 49.55 / 34.29 / 21.36 | 47.61 / 41.48 / 26.55 | 63.08 / 56.40 / 31.41 | 72.34 / 75.63 / 51.97 |
+| ΔMoF | +2.44 | −3.35 | +1.41 | +3.78 | +1.94 |
 
-† YTI labels are reconstructed from numeric codes (see [Data](#data)). They are not directly comparable with
-published numbers.
-
-PA-decode − ASOT-λ (ΔMoF, 10 seeds; the bootstrap re-runs the parameter selection):
-
-| Setting | ΔMoF | Bootstrap CI95 | Seeds >0/<0/=0 | Pre-registered criterion |
-|---|---|---|---|---|
-| 50 Salads Eval | +3.05 | [1.77, 3.74] | 8/2/0 | met |
-| Desktop Assembly | +1.75 | [1.15, 2.11] | 9/0/1 | met |
-| Breakfast | +0.47 | [0.23, 0.58] | 6/3/1 | met |
-| 50 Salads Mid | +0.33 | [−0.43, 0.46] | 3/4/3 | not met |
-| YTI | +0.18 | [−0.23, 0.52] | 4/5/1 | not met |
-
-All other tables of the paper (per-seed results, the ablation of `w`, the mechanism analysis, and the supervised
-MS-TCN++ experiment) are produced by the scripts below.
+PA-decode reaches a higher MoF than the published ASOT results on four of the five settings, but not on YTI, where
+it is lower on all three metrics. The role of `w` and the source of the gain are analysed in the appendix of the paper
+(Tables IV and V).
 
 ## Repository structure
 
@@ -61,7 +48,7 @@ pa-decode/
 ├── scripts/                     # command-line entry points (one per pipeline step)
 │   ├── prepare_data.py          #   0. build data/<dataset>/{features,groundTruth,mapping}
 │   ├── train_asot.py            #   1. train ASOT with the authors' code
-│   ├── decode.py                #   2. decode with the full grid (ASOT-λ, PA-decode, variants, oracles)
+│   ├── decode.py                #   2. decode with the full grid (PA-decode, variants, oracles)
 │   ├── evaluate.py              #   3. 2-fold selection, metrics, bootstrap, per-seed tables, verdicts
 │   ├── analyze_mechanism.py     #   4. why PA-decode helps (decomposition, permutation, dose-response)
 │   ├── make_figures.py          #   5. qualitative bars, transport plans, sensitivity to λ
@@ -73,7 +60,7 @@ pa-decode/
 ├── src/pa_decode/
 │   ├── config.py                # all hyper-parameters, grid, pre-registered criteria
 │   ├── asot_bridge.py           # imports the authors' ASOT code (third_party/action_seg_ot)
-│   ├── data.py                  # dataset preparation (incl. YTI label repair), folds, evaluation units
+│   ├── data.py                  # dataset preparation (YTI: original numeric labels), folds, evaluation units
 │   ├── train.py                 # ASOT training wrapper (same call order as the authors' train.py)
 │   ├── solver.py                # PA-decode solver, PA-integral, PA-minmax (+ self-checks vs. ASOT)
 │   ├── decode.py                # decoding grid and cached decoding
@@ -120,10 +107,16 @@ Assembly from Google Drive.
 python scripts/prepare_data.py --raw-root /path/to/already/downloaded/data   # optional --raw-root
 ```
 
-**YTI labels.** In the public YTI release, some ground-truth files store action names and others store numeric
-codes. The two id→name tables shipped with the release also disagree. `data.fix_yti_ground_truth` aligns the numeric
-and name versions of the same video, keeps the table supported by the data, checks that every code maps to an action
-of the video's own activity, and rewrites all files with names.
+**YTI labels.** The public YTI release has, for every video `X`, a ground-truth file `X` with one **numeric code**
+per feature frame (background = `-1`; each activity has its own range of codes) and a file `X_idt` with action names at
+a different frame rate. `mapping/` contains three tables. `mapping.txt` maps every code to itself; this is the table
+read by the ASOT loader, so the classes are the original codes. `data.prepare_yti_ground_truth` copies the numeric
+files and `mapping.txt` unchanged and checks that the label length equals the number of feature frames and that every
+activity has exactly `K` classes after removing the background (changing_tire 11, coffee 10, cpr 7, jump_car 12,
+repot 8). Background frames (63.4% of all frames) are excluded at evaluation, as with `-x -1` in the authors' scripts.
+The `_idt` files, `gtidx2labels.txt` and `mapping_idxlabel.txt` are not used. An earlier version of this code
+converted the codes to names with `gtidx2labels.txt`; that table merges some steps (changing_tire 11 → 10 classes,
+cpr 7 → 5), which made the YTI task easier than in ASOT. All YTI results reported in the paper use the original labels.
 
 ## Running the experiments
 
@@ -154,23 +147,17 @@ and 0.25 min (YTI) on a Kaggle T4 GPU.
 
 | Paper | Output |
 |---|---|
-| Table III (comparison with published methods) | `results/reproduction_asot.csv`, `results/main_<dataset>.csv` |
-| Table IV (PA-decode − ASOT-λ) | `results/delta_<dataset>.csv`, `results/significance.csv` |
-| Table V (per-seed ΔMoF) | `results/per_seed.csv`, `results/per_activity_seed.csv` |
-| Table VI (role of `w`: PA-integral, PA-minmax, per-video `w`) | `results/delta_<dataset>.csv`, `results/per_video_w_bound.csv` |
-| Table VII (mechanism) | `results/mechanism_results.json`, `results/mechanism_*.csv` |
-| Fig. 3 (cost matrix and transport plans) | `results/figures/matrices.pdf` |
-| Fig. 4 (qualitative segmentations) | `results/figures/qual_bars.pdf` |
-| Fig. 5 (sensitivity to λ) | `results/figures/sensitivity_lambda.pdf` |
-| Fig. 6 (dose-response) | `results/figures/dose.pdf` |
+| Table III (comparison with published methods) | `results/main_<dataset>.csv`, `results/per_seed.csv` |
+| Table IV (role of `w`: PA-true-proportions, PA-integral, PA-minmax, per-video `w`) | `results/delta_<dataset>.csv`, `results/per_video_w_bound.csv` |
+| Table V (experiments that change one component at a time) | `results/mechanism_results.json`, `results/mechanism_*.csv` |
+| Fig. 2, 4, 5, 6, 7, 8 | `results/figures_asot_style/fig*.pdf` (`scripts/make_asot_style_figures.py`) |
 
 ### Methods compared
 
 | Name | Description |
 |---|---|
 | ASOT | authors' decoding, `λ = 0.01`, uniform target |
-| ASOT-λ | ASOT with `λ` selected by 2-fold CV (**main baseline**) |
-| PA-decode | target `ν_w`; `(λ, w, source)` selected by 2-fold CV (`w = 0` is included, so it can fall back to ASOT-λ) |
+| PA-decode | target `ν_w`; `(λ, w, source)` selected by 2-fold CV (`w = 0` is included, so it can fall back to ASOT) |
 | PA-integral | variant without `w`: closed-form target `exp ∫₀¹ log ν_w dw` |
 | PA-minmax | variant without `w`: smooth maximum of `KL(m‖1/K)` and `KL(m‖π̂)` |
 | PA-true-proportions | `π̂` replaced by the true dataset proportions (**uses labels**, diagnostic only) |
@@ -181,15 +168,15 @@ and 0.25 min (YTI) on a Kaggle T4 GPU.
 `run_phase1.sh` re-uses the trained models and decoding files of the Kaggle v6 run (nothing is trained again), checks
 that this repository gives exactly the v6 numbers, adds the Per-Video protocol (second block of Table 1 of ASOT) and saves
 per-video statistics for the next method. The criteria were fixed before running; see [docs/PHASE1.md](docs/PHASE1.md).
+The Per-Video protocol is not reported in the paper.
 
 ```bash
 V6_JSON=/path/to/pa_asot_v6_results.json bash run_phase1.sh
 ```
 
-| Paper | Output |
+| Result | Output |
 |---|---|
-| Table III, Per-Video block | `results/pervideo_main.csv` |
-| PA-decode − ASOT-λ, Per-Video | `results/pervideo_delta.csv`, `results/pervideo_per_seed.csv` |
+| Per-Video comparison with published methods | `results/pervideo_main.csv` |
 | Check against the authors' `trainer.test` | `results/pervideo_check_trainer.csv` |
 
 ## Supervised experiment (MS-TCN++ on 50 Salads)
@@ -197,6 +184,7 @@ V6_JSON=/path/to/pa_asot_v6_results.json bash run_phase1.sh
 This experiment follows Section 7.4 / Table 3 of ASOT. MS-TCN++ is trained with 3 refinement stages (MS) and
 without them (SS), on 5 splits × 3 seeds. ASOT and PA-decode are then applied as post-processing. Here `π̂` comes
 from the labels of the **training** split. The metrics are Acc, Edit and F1@{10, 25, 50}, as in MS-TCN `eval.py`.
+This experiment is not reported in the paper.
 
 ```bash
 bash run_supervised.sh --data-dir /path/to/data/50salads   # MS-TCN format; downloaded from Zenodo if omitted
@@ -204,11 +192,12 @@ bash run_supervised.sh --data-dir /path/to/data/50salads   # MS-TCN format; down
 
 ## Additional experiments (reviewer requests)
 
-Pre-registered in [`docs/preregistration_extra.md`](docs/preregistration_extra.md) before they were run.
+Pre-registered in [`docs/preregistration_extra.md`](docs/preregistration_extra.md) before they were run. These
+experiments are not reported in the paper.
 
 | Part | What | Script |
 |---|---|---|
-| E1 | segmental metrics Edit, F1@{10,25,50} (MS-TCN `eval.py`) of ASOT, ASOT-λ, PA-decode | `run_extra_analyses.py` |
+| E1 | segmental metrics Edit, F1@{10,25,50} (MS-TCN `eval.py`) of ASOT and PA-decode | `run_extra_analyses.py` |
 | E2 | selected configurations re-solved with 50 / 100 iterations and with the start T0 = p νᵀ | `run_extra_analyses.py` |
 | E3 | post-hoc baseline: ASOT plan reweighted by ν/q after decoding, same grid and selection | `run_extra_analyses.py` |
 | E4 | label-free selection: one configuration chosen by leave-one-dataset-out | `run_extra_analyses.py` |

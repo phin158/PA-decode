@@ -53,7 +53,7 @@ class RawLocator:
         if ds == 'Breakfast':
             return self._find(os.path.join('BF_gt_mapping', 'groundTruth'), 2)
         if ds == 'YTI':
-            return self._find(os.path.join('YTI', 'mapping', 'gtidx2labels.txt'), 2)
+            return self._find(os.path.join('YTI', 'mapping', 'mapping.txt'), 2)
         if ds == 'desktop_assembly':
             return self._find(os.path.join('desktop_assembly', 'groundTruth', 'fixed_order'), 2)
         raise ValueError(ds)
@@ -155,7 +155,7 @@ def prepare_datasets(datasets, raw_roots, data_dir, download_dir, allow_download
                 print(f'  {ds}: features not found -> downloading again')
                 loc.download(ds)
                 pat = (os.path.join('BF_gt_mapping', 'groundTruth') if ds == 'Breakfast'
-                       else os.path.join('YTI', 'mapping', 'gtidx2labels.txt'))
+                       else os.path.join('YTI', 'mapping', 'mapping.txt'))
                 b = base[ds] = os.path.dirname(os.path.dirname(
                     glob.glob(os.path.join(download_dir, '**', pat), recursive=True)[0]))
         if ds in ('FSeval', 'FS'):
@@ -177,7 +177,7 @@ def prepare_datasets(datasets, raw_roots, data_dir, download_dir, allow_download
                 # not standardised -> the loader casts to float32 immediately; storing float32 is identical and saves ~5 GB
                 _convert(p, os.path.join(dst, 'features', os.path.basename(os.path.dirname(p)), os.path.basename(p)[:-4] + '.npy'),
                          np.float32)
-            fix_yti_ground_truth(b, dst)
+            prepare_yti_ground_truth(b, dst)
         else:
             _link(os.path.join(b, 'groundTruth', 'fixed_order'), os.path.join(dst, 'groundTruth'))
             _link(os.path.join(b, 'features', 'fixed_order'), os.path.join(dst, 'features'))
@@ -214,95 +214,54 @@ def _prepare_fs(b, dst, loc):
     print(f'  50 Salads: {len(names)} videos, features from {os.path.dirname(next(iter(idx.values())))}')
 
 
-def fix_yti_ground_truth(b, dst):
-    """YTI ground truth is inconsistent in the public release: some files store action NAMES ('bg', 'GIVE_COMPRESSION'),
-    others store NUMBERS ('0', '15', '-1'), and the two id->name tables shipped with it disagree. We align the
-    numeric/name versions of the same video (X and X_idt) by relative position, choose the table supported by the data,
-    and rewrite every ground-truth file with names."""
-    src_gt = os.path.join(b, 'groundTruth')
-    rd = lambda f: [l.rstrip() for l in open(os.path.join(src_gt, f)) if l.strip()]
-    is_num = lambda seq: len(seq) > 0 and all(re.fullmatch(r'-?\d+', x) for x in seq)
+def prepare_yti_ground_truth(b, dst):
+    """YTI: use the ground truth exactly as released and as read by the authors' loader.
+
+    Every video ``X`` has a NUMERIC label file (one code per feature frame, background = -1; each activity has its own
+    range of codes) and a name file ``X_idt`` at a different frame rate. ``mapping/mapping.txt`` maps every code to
+    itself, so the classes are the original codes and every activity has exactly K classes once the background is
+    removed. The ``_idt`` files and the other two tables (``gtidx2labels.txt``, ``mapping_idxlabel.txt``) are NOT used:
+    ``gtidx2labels.txt`` merges some steps (changing_tire 11 -> 10, cpr 7 -> 5), which made the task easier than in
+    ASOT. The numeric files are copied unchanged and checked against the features, the mapping and K."""
+    from .config import PAPER
+    src_gt, src_map = os.path.join(b, 'groundTruth'), os.path.join(b, 'mapping', 'mapping.txt')
+    mapping = {}
+    for line in open(src_map):
+        if line.strip():
+            i, nm = line.rstrip().split(' ')
+            mapping[nm] = int(i)
+    assert mapping.get('-1') == -1, f'YTI: {src_map} must map the background code -1 to -1 (found {mapping.get("-1")})'
     bases = sorted(f for f in os.listdir(src_gt) if not f.endswith('_idt') and not f.startswith('.'))
-    seqs = {f: (rd(f), rd(f + '_idt') if os.path.exists(os.path.join(src_gt, f + '_idt')) else None) for f in bases}
-    # X (numbers, same length as features) and X_idt (names) may differ in frame rate -> align by RELATIVE POSITION:
-    # frame i/n of the numeric version <-> frame floor((i+0.5)*m/n) of the name version; majority vote per numeric code.
-    i2n = collections.defaultdict(collections.Counter)
-    act_names = collections.defaultdict(set)
-    n_eq = n_resamp = 0
-    for f, (x, y) in seqs.items():
-        for u, v in [(x, y), (y, x)]:
-            if u and v and is_num(u) and not is_num(v):
-                idx = np.minimum(((np.arange(len(u)) + 0.5) * len(v) / len(u)).astype(int), len(v) - 1)
-                for a_, j in zip(u, idx):
-                    i2n[a_][v[j]] += 1
-                act_names['_'.join(f.split('_')[:-1])].update(v)
-                n_eq += len(u) == len(v)
-                n_resamp += len(u) != len(v)
-    n_pair = sum(sum(c.values()) for c in i2n.values())
-    assert n_pair > 0, 'YTI: no numeric/name pair found'
-    vote = {u: c.most_common(1)[0][0] for u, c in i2n.items()}
-    purity = 1 - sum(sum(c.values()) - c.most_common(1)[0][1] for c in i2n.values()) / n_pair
-    print(f'  YTI: {n_eq} pairs of equal length, {n_resamp} pairs of different length (aligned by relative position); '
-          f'vote purity = {purity:.3f}')
-    # The two tables are two complete 1-1 hypotheses; pick the one supported by the aligned frames.
-    tables = {}
-    for tf in ['gtidx2labels.txt', 'mapping_idxlabel.txt']:
-        tp = os.path.join(b, 'mapping', tf)
-        if os.path.exists(tp):
-            tables[tf] = {l.split(' ')[0]: l.rstrip().split(' ')[-1] for l in open(tp) if l.strip()}
-    fg = [u for u in i2n if u != '-1']          # ignore background ('-1' -> 'bg' in every table; 63% of frames)
-    n_fg = sum(sum(i2n[u].values()) for u in fg)
-    agree = {tf: sum(i2n[u][t.get(u)] for u in fg) / n_fg for tf, t in tables.items()}
-    vote_agree = {tf: float(np.mean([t.get(u) == vote[u] for u in fg])) for tf, t in tables.items()}
-    print('  YTI: share of aligned non-background frames agreeing with each table:', {k: round(v, 3) for k, v in agree.items()},
-          '| share of codes agreeing with the vote:', {k: round(v, 3) for k, v in vote_agree.items()})
-    best_tab = max(agree, key=agree.get)
-    other = max([v for k, v in agree.items() if k != best_tab], default=0.)
-    ceiling = sum(i2n[u].most_common(1)[0][1] for u in fg) / n_fg      # best possible agreement given alignment noise
-    print(f'  YTI: alignment ceiling = {ceiling:.3f}; best table reaches {agree[best_tab] / ceiling:.1%} of it; other table {other:.3f}')
-    assert agree[best_tab] >= 0.9 * ceiling and other <= 0.2, \
-        f'YTI: no table is clearly supported by the data {agree} (ceiling {ceiling:.3f}) -> check manually'
-    learned = tables[best_tab]
-    seen = [u for u in learned if u in i2n]
-    wrong = [(u, learned[u], vote[u], round(i2n[u][learned[u]] / sum(i2n[u].values()), 2)) for u in seen if vote[u] != learned[u]]
-    print(f'  YTI: USING {best_tab} (1-1, {len(learned)} codes). Codes where the vote differs from the table ({len(wrong)}):', wrong[:8])
-    viol = []   # every code must map to a name of the SAME activity (names taken from the _idt files of that activity)
-    for f, (x, y) in seqs.items():
-        a_ = '_'.join(f.split('_')[:-1])
-        num = x if is_num(x) else (y if y and is_num(y) else None)
-        if num:
-            viol += [(a_, u, learned.get(u)) for u in set(num) if learned.get(u) not in act_names[a_] and learned.get(u) != 'bg']
-    assert not viol, f'YTI: numeric code maps to an action of another activity: {sorted(set(viol))[:8]}'
-    print('  YTI: every code maps to an action of the video\'s own activity')
-    name_set = {l.rstrip().split(' ')[-1] for l in open(os.path.join(b, 'mapping', 'gtidx2labels.txt')) if l.strip()}
     gt_dst = os.path.join(dst, 'groundTruth')
     if os.path.islink(gt_dst):
         os.unlink(gt_dst)
-    os.makedirs(gt_dst, exist_ok=True)
-    stat, cnt = collections.Counter(), collections.Counter()
-    for f, (x, y) in seqs.items():
-        if not is_num(x):
-            seq, how = x, 'names'
-        else:
-            miss = sorted({u for u in x if u not in learned})
-            assert not miss, f'YTI {f}: unmapped numeric codes {miss[:10]}'
-            seq, how = [learned[u] for u in x], 'numbers->names'
-        seq = ['bg' if v == '-1' else v for v in seq]          # remaining '-1' = background
-        stat[how] += 1
-        cnt.update(seq)
+    elif os.path.isdir(gt_dst):        # built by an older version (labels rewritten with names) -> rebuild
+        shutil.rmtree(gt_dst)
+    os.makedirs(gt_dst)
+    cnt, codes = collections.Counter(), collections.defaultdict(set)
+    for f in bases:
+        seq = [l.rstrip() for l in open(os.path.join(src_gt, f)) if l.strip()]
+        bad = sorted({x for x in seq if not re.fullmatch(r'-?\d+', x)})
+        assert not bad, f'YTI {f}: expected numeric labels, found {bad[:5]}'
+        miss = sorted({x for x in seq if x not in mapping})
+        assert not miss, f'YTI {f}: codes missing from mapping.txt {miss[:10]}'
         act_ = '_'.join(f.split('_')[:-1])
         npy = os.path.join(dst, 'features', act_, f + '.npy')
         if os.path.exists(npy):
             n_feat = np.load(npy, mmap_mode='r').shape[0]
             assert n_feat == len(seq), f'YTI {f}: {n_feat} feature frames but {len(seq)} label frames'
-        with open(os.path.join(gt_dst, f), 'w') as fh:
-            fh.write('\n'.join(seq) + '\n')
-    miss = sorted(set(cnt) - name_set)
-    assert not miss, f'YTI: labels not in gtidx2labels: {miss[:10]}'
+        cnt.update(seq)
+        codes[act_].update(x for x in seq if x != '-1')
+        shutil.copy(os.path.join(src_gt, f), os.path.join(gt_dst, f))
+    for act_, K in PAPER['YTI']['acts'].items():
+        assert len(codes[act_]) == K, f'YTI {act_}: {len(codes[act_])} classes after removing background, expected K = {K}'
+    seen = [c for a in codes for c in codes[a]]
+    assert len(seen) == len(set(seen)), 'YTI: a code is used by two activities'
     os.makedirs(os.path.join(dst, 'mapping'), exist_ok=True)
-    shutil.copy(os.path.join(b, 'mapping', 'gtidx2labels.txt'), os.path.join(dst, 'mapping', 'mapping.txt'))   # '-1 bg'
-    print(f'  YTI: {len(seqs)} ground-truth files, source: {dict(stat)}; {len(cnt)} labels; background frames = {cnt["bg"]} '
-          f'({100 * cnt["bg"] / sum(cnt.values()):.1f}%, excluded at evaluation as with -x -1)')
+    shutil.copy(src_map, os.path.join(dst, 'mapping', 'mapping.txt'))
+    print(f'  YTI: {len(bases)} ground-truth files (numeric codes, original mapping.txt); classes per activity '
+          f'{ {a: len(c) for a, c in sorted(codes.items())} }; background frames = {cnt["-1"]} / {sum(cnt.values())} '
+          f'({100 * cnt["-1"] / sum(cnt.values()):.1f}%, excluded at evaluation as with -x -1)')
 
 
 # ------------------------------------------------------------------ evaluation units
