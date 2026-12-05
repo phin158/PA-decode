@@ -201,6 +201,8 @@ experiments are not reported in the paper.
 | E2 | selected configurations re-solved with 50 / 100 iterations and with the start T0 = p νᵀ | `run_extra_analyses.py` |
 | E3 | post-hoc baseline: ASOT plan reweighted by ν/q after decoding, same grid and selection | `run_extra_analyses.py` |
 | E4 | label-free selection: one configuration chosen by leave-one-dataset-out | `run_extra_analyses.py` |
+| E8 | F1 and mIoU of the one-component-at-a-time experiments (Table V: target change, shuffled π̂, sensitivity β) | `scripts/mechanism_f1_miou.py` |
+| E9–E13 | proportion error, YTI per activity and background check, dataset imbalance, decoding cost, picked configurations, failure cases | `scripts/thesis_extra.py` |
 | E6 | PA-decode on the PEOT backbone (Li, Vu & Gall, ECCV 2026), authors' code and README commands | `--backbone peot`, `run_peot.py` |
 
 ```bash

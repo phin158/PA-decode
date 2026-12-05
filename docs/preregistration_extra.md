@@ -95,3 +95,70 @@ results (Table 1 of Xu & Gould); the mean over runs and ASOT (λ = 0.01) trained
 **Criterion.** The conclusion of Table III is unchanged if the best run of PA-decode (paper version) is above the
 published ASOT MoF on the four comparable settings (Breakfast, 50 Salads Mid, 50 Salads Eval, Desktop Assembly). YTI is
 reported but not compared (reconstructed labels). Check: the code version must reproduce the values of Table III.
+
+## E8 – F1 and mIoU of the experiments that change one component at a time (added 2026-12-05, before running)
+
+**Question.** Table V of the paper (Table C.1 of the thesis) reports only MoF, whereas the ablation table of ASOT
+(Table 2 of Xu & Gould) reports MoF, F1 and mIoU. Do the three columns of Table V that use the selected configuration
+give the same picture with F1 and mIoU?
+
+**Design.** Same trained models, same configurations (λ, w, source) selected by PA-decode, same metrics as the main
+results (Full protocol, F1 = exact expectation of the authors' `eval_f1`, mIoU as in their `metrics.py`), mean over
+activities within a seed, then mean and per-seed CI95 over the 10 seeds. YTI uses the original numeric labels.
+
+- Target change: PA-decode − (same λ, w = 0), from the decoding cache.
+- Shuffled π̂: PA-decode − mean over the 5 permutations of `mechanism.intervene` (same random permutations).
+- Sensitivity: (β = 1) − (β = 0), β as in `mechanism.intervene`.
+
+The column "shared-configuration upper bound − PA-decode" is a bound on MoF-based selection and stays MoF only.
+Script: `scripts/mechanism_f1_miou.py` (re-solves the same problems as `mechanism.intervene` and keeps the frame
+labels, which F1 needs).
+
+**Checks (the script stops if one fails).** β = 0 reproduces the cached PA-decode labels (≥ 99.9% of frames) and its
+MoF / F1 / mIoU equal those of the main results; the confusion matrices equal those of `mechanism.intervene` when its
+cache is present; the MoF rows must equal Table V.
+
+**Reporting.** This adds metrics to an experiment that has already been run; no new hypothesis and no decision depends
+on it. The F1 and mIoU values are reported for all five settings, whatever their sign, as mean [per-seed CI95]. A
+difference is described as clearly different from 0 only if its CI95 excludes 0. If F1 or mIoU disagree with MoF
+(for example a negative F1 or mIoU difference where the MoF difference is positive), this is stated in the text.
+
+## E3 (extension) and E9–E13 – analyses requested in a review of the thesis (added 2026-12-05, before running)
+
+All parts use the trained models and the decoding cache of the main experiment (YTI: original numeric labels); nothing
+is retrained and the method is not changed. p* = true dataset proportions of an activity mapped to the clusters exactly
+as PA-true-proportions (uses labels, only to measure errors); TV = half the sum of absolute differences. Means are over
+activities within a run, then over the 10 runs, with per-seed CI95. Every result is reported whatever its sign.
+
+**E3 (extension).** E3 above is re-run with the same code (`run_extra_analyses.py --parts E3`) on all five settings, so
+that 50 Salads Mid and YTI (original labels) are included, with MoF, F1 and mIoU. The criterion of E3 is unchanged and
+still refers to the three G1 settings; PA-decode − Post-hoc on 50 Salads Mid and YTI is reported without a criterion.
+
+**E9 – error of the proportion estimate.** TV(uniform, p*), TV(π̂_codes, p*), TV(π̂_plan, p*) and TV(ν, p*) for the
+target ν actually used by PA-decode, and the number of (activity, run) units in which π̂ is closer to p* than the
+uniform target. Descriptive, no criterion. If these values differ from the distances quoted in the current text
+(Section 5.4.1), the text is updated to the E9 values.
+
+**E10 – YTI per activity and the background hypothesis.** For each YTI activity: share of background frames, the E9
+errors, the target change (PA-decode − same λ with w = 0) in MoF, F1 and mIoU, and the frames whose label changes
+between these two decodings: background or action frames; among action frames, wrong→right and right→wrong under the
+Full-protocol matching of each decoding. **Hypothesis (H-bg):** the change of target falls mostly on background frames,
+i.e. the share of background frames among the changed frames exceeds the share of background frames overall.
+**Criterion:** supported if the per-seed CI95 of (background share among changed frames − background share) is above 0.
+If not supported, the sentence of Section 5.4.1 is kept as an unverified hypothesis and the result is reported.
+
+**E11 – imbalance of the datasets (labels only).** Per activity, averaged per dataset: share of the largest and the
+smallest class, their ratio, TV to the uniform distribution over the C ground-truth classes, normalised entropy,
+background share, mean segment length and number of segments per video. Descriptive.
+
+**E12 – decoding cost.** On the Kaggle T4 GPU, for the run of Table III and the first activity of each setting, up to
+30 videos (one warm-up video not recorded): time of the cost matrix, of one ASOT solve (λ = 0.01), of the second
+(PA-decode) solve, and of the 90-configuration grid used for selection, plus peak GPU memory. Descriptive.
+
+**E13 – selection and spread of the results.** (a) Number of times each w, source and λ is picked in the 20 selection
+rounds of each setting. (b) PA-decode over the 10 runs: mean ± std of MoF, F1 and mIoU, and the best run (the run of
+Table III). (c) For the run of Table III: per-video MoF change between PA-decode and the authors' decoding of the same
+model (as in Fig. 4), the number of videos that improve / get worse / do not change (|change| ≤ 0.05), and the videos at
+the 10th, 50th and 90th percentile of the change, drawn as in Fig. 4 (selection rule fixed here, not chosen by eye).
+
+Script: `scripts/thesis_extra.py --parts E9,E10,E11,E12,E13`.
