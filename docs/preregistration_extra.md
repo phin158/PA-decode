@@ -4,6 +4,11 @@ Written on 2026-11-28, **before any of these experiments was run**. Commit this 
 the notebooks, so that its date is recorded by git. The criteria below must not be changed after the results are seen;
 every result is reported whether the criterion is met or not.
 
+> **Status (2026-12-10, added after all parts were run; the text below is unchanged).** The thesis reports E3 (with its
+> extension), E8 and E9–E12. The code of the parts that are not reported (E1, E2, E4, E6, E7, E13) was removed from the
+> `main` branch to keep the repository limited to what the thesis uses; it is kept in the git history (tag
+> `experiments-archive`). E7 is also kept on the `formula-consistent` branch.
+
 E5 (20 more seeds) was planned in a draft of this document and dropped before anything was run, because of the GPU
 budget; the numbering of the other parts is kept.
 

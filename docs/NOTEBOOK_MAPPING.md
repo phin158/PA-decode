@@ -1,8 +1,7 @@
 # From the Kaggle notebooks to this repository
 
-The experiments were first run as Kaggle notebooks (v6: main results, v7: mechanism analysis, v8: supervised
-experiment). This repository contains the same code, split into modules. Decoding, selection, bootstrap and the
-mechanism analyses were checked on synthetic data: they give **identical** outputs to the notebook cells.
+The experiments were first run as Kaggle notebooks (v6: main results, v7: mechanism analysis). This
+repository contains the same code, split into modules. Decoding, selection, bootstrap and the mechanism analyses were checked on synthetic data: they give **identical** outputs to the notebook cells.
 
 | Notebook cell | Module / script |
 |---|---|
@@ -15,8 +14,7 @@ mechanism analyses were checked on synthetic data: they give **identical** outpu
 | v6 c07, c08, c10, c11 tables and verdicts | `src/pa_decode/report.py`, `scripts/evaluate.py` |
 | v6 c09 per-video w bound | `src/pa_decode/wvideo.py` |
 | v7 c12–c14 mechanism | `src/pa_decode/mechanism.py`, `scripts/analyze_mechanism.py` |
-| v7 c15–c16 figures | `src/pa_decode/figures.py`, `scripts/make_figures.py` |
-| v8 c01–c06 supervised | `src/pa_decode/supervised/`, `scripts/run_supervised.py` |
+| v7 c15–c16 figures | replaced by `scripts/make_asot_style_figures.py` (helpers in `src/pa_decode/figures.py`) |
 
 Differences:
 

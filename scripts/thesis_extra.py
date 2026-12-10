@@ -1,4 +1,4 @@
-"""E9-E13 (pre-registered in docs/preregistration_extra.md, 2026-12-05): analyses requested in a review of the thesis,
+"""E9-E12 (pre-registered in docs/preregistration_extra.md, 2026-12-05): analyses requested in a review of the thesis,
 computed from the cache of the main experiment (trained models + decoded grid); nothing is retrained.
 
   E9   error of the proportion estimate: TV(uniform, p*), TV(pihat_codes, p*), TV(pihat_plan, p*), TV(final target, p*)
@@ -6,14 +6,11 @@ computed from the cache of the main experiment (trained models + decoded grid); 
        w = 0), and which frames change label when the target changes (background / action, wrong->right / right->wrong)
   E11  imbalance of the true action proportions per dataset (labels only, no model)
   E12  decoding cost per video on the GPU: cost matrix, one ASOT solve, PA-decode (two solves), the 90-configuration grid
-  E13  (a) configurations (lambda, w, source) picked in the 20 selection rounds of each setting
-       (b) PA-decode over the 10 runs: mean +- std and best run (MoF / F1 / mIoU)
-       (c) failure cases: videos at the 10th, 50th and 90th percentile of the per-video MoF change, run of Table III
 
 p* = true dataset proportions of the activity, mapped to the clusters exactly as PA-true-proportions (uses labels; used
 only to measure errors). TV(x, y) = half the sum of absolute differences.
 
-    python scripts/thesis_extra.py --data-dir data --cache-dir cache --out-dir results --parts E9,E10,E11,E12,E13
+    python scripts/thesis_extra.py --data-dir data --cache-dir cache --out-dir results --parts E9,E10,E11,E12
 """
 import argparse
 import json
@@ -28,13 +25,11 @@ import _path  # noqa: F401
 import make_asot_style_figures as F
 from pa_decode import config as cfg
 from pa_decode.data import make_ds
-from pa_decode.decode import BASE_IDX, CFGS, IDX_PAPER
+from pa_decode.decode import BASE_IDX, CFGS
 from pa_decode.experiment import add_common_args, experiment_from_args
-from pa_decode.figures import per_video_mof
 from pa_decode.mechanism import TV, _pstar, chosen_of
 from pa_decode.metrics import hungarian, unit_eval
 from pa_decode.pipeline import run_until
-from pa_decode.selection import evaluate, ones_weights, select_configs
 from pa_decode.solver import segment_asot_pa, video_cost
 from pa_decode.train import load_model
 from pa_decode.utils import t_ci
@@ -264,95 +259,9 @@ def run_e12(exp, out, max_videos=30):
           'activity):\n', tab.round(2).to_string(), flush=True)
 
 
-# ----------------------------------------------------------------------------- E13
-def run_e13(exp, out):
-    # (a) configurations picked in the selection rounds
-    rows = []
-    for ds in exp.datasets:
-        W = ones_weights(exp, ds)
-        for s in exp.seeds[ds]:
-            _, picks = select_configs(exp, ds, s, cfg.M_PA, 'mof', W)
-            for f, i in enumerate(picks):
-                c = CFGS[i]
-                rows.append(dict(ds=ds, seed=s, fold=f, lam=c['lam'], w=c['w'] if c['kind'] == 'pa' else 0.,
-                                 src=c['src'] if c['kind'] == 'pa' else '-'))
-    pk = pd.DataFrame(rows)
-    pk.to_csv(os.path.join(out, 'E13a_picks.csv'), index=False)
-    freq = []
-    for ds, q in pk.groupby('ds', sort=False):
-        r = {'setting': exp.label(ds), 'rounds': len(q)}
-        r.update({f'w={w:g}': int((q.w == w).sum()) for w in [0.] + list(cfg.WS)})
-        r.update({f'src={x}': int((q.src == x).sum()) for x in cfg.SRCS})
-        r['lambda (median)'] = float(q.lam.median())
-        r['lambda >= 0.16'] = int((q.lam >= 0.16).sum())
-        freq.append(r)
-    freq = pd.DataFrame(freq).set_index('setting')
-    freq.to_csv(os.path.join(out, 'E13a_pick_frequency.csv'))
-    print('E13a. Configurations picked in the selection rounds:\n', freq.to_string(), flush=True)
-
-    # (b) PA-decode over the 10 runs
-    rows = []
-    for ds in exp.datasets:
-        W = ones_weights(exp, ds)
-        for s in exp.seeds[ds]:
-            a1 = evaluate(exp, ds, s, cfg.M_PA, 'mof', W, exact=True)[0]
-            rows.append(dict(ds=ds, seed=s, MoF=a1[0], F1=a1[1], mIoU=a1[2]))
-    ps = pd.DataFrame(rows)
-    ps.to_csv(os.path.join(out, 'E13b_pa_per_run.csv'), index=False)
-    tab = []
-    for ds, q in ps.groupby('ds', sort=False):
-        r = {'setting': exp.label(ds), 'runs': len(q)}
-        for mt in ['MoF', 'F1', 'mIoU']:
-            r[mt] = f'{q[mt].mean():.2f} ± {q[mt].std(ddof=1):.2f}'
-        b = q.loc[q.MoF.idxmax()]
-        r['best run (MoF / F1 / mIoU)'] = f'{b.MoF:.2f} / {b.F1:.2f} / {b.mIoU:.2f}'
-        tab.append(r)
-    tab = pd.DataFrame(tab).set_index('setting')
-    tab.to_csv(os.path.join(out, 'E13b_pa_mean_std.csv'))
-    print('E13b. PA-decode over the runs (mean ± std) and best run:\n', tab.to_string(), flush=True)
-
-    # (c) failure cases: per-video MoF change, run of Table III
-    rows = []
-    for ds in exp.datasets:
-        s = run_seed(exp, ds)
-        for a in exp.units_of(ds):
-            run, info = exp.dec[(ds, a, s)], exp.uinfo[(ds, a)]
-            nv = len(info['names'])
-            acc_as, _ = per_video_mof(exp, ds, a, s, np.full(nv, IDX_PAPER))
-            acc_pa, _ = per_video_mof(exp, ds, a, s, chosen_of(exp, ds, s, cfg.M_PA)[a])
-            for v in range(nv):
-                rows.append(dict(ds=ds, act=a, seed=s, v=v, name=os.path.basename(str(info['names'][v])),
-                                 ASOT=100 * acc_as[v], PA=100 * acc_pa[v], change=100 * (acc_pa[v] - acc_as[v])))
-    pv = pd.DataFrame(rows)
-    pv.to_csv(os.path.join(out, 'E13c_per_video.csv'), index=False)
-    dist, picks = [], []
-    for ds, q in pv.groupby('ds', sort=False):
-        dist.append(dict(setting=exp.label(ds), videos=len(q), increase=int((q.change > 0.05).sum()),
-                         decrease=int((q.change < -0.05).sum()), unchanged=int((q.change.abs() <= 0.05).sum()),
-                         median_change=float(q.change.median())))
-        for pct in (10, 50, 90):
-            target = np.percentile(q.change, pct)
-            r = q.iloc[(q.change - target).abs().argsort().iloc[0]]
-            picks.append(dict(ds=ds, pct=pct, act=r.act, v=int(r.v), name=r['name'], ASOT=r.ASOT, PA=r.PA, change=r.change))
-    pd.DataFrame(dist).set_index('setting').to_csv(os.path.join(out, 'E13c_distribution.csv'))
-    picks = pd.DataFrame(picks)
-    picks.to_csv(os.path.join(out, 'E13c_failure_case_videos.csv'), index=False)
-    print('E13c. Videos at the 10th / 50th / 90th percentile of the per-video MoF change:\n', picks.round(2).to_string(),
-          flush=True)
-    F.plt.rcParams.update(F.PAPER_RC)
-    for ds, q in picks.groupby('ds', sort=False):
-        s = run_seed(exp, ds)
-        fig = F.plt.figure(figsize=(3.4, 0.75 * len(q) + 0.3))
-        outer = fig.add_gridspec(len(q), 1, hspace=0.6, left=0.2, right=0.92, top=0.95, bottom=0.04)
-        for k, r in enumerate(q.itertuples()):
-            rows_ = F.method_rows(exp, ds, r.act, s, r.v)
-            F.draw_bars(fig, outer[k], rows_, exp.uinfo[(ds, r.act)]['C'], f'{r.name} ({r.pct}th percentile)')
-        F.save(fig, out, f'E13c_failure_cases_{ds}')
-
-
 def main():
     p = add_common_args(argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter))
-    p.add_argument('--parts', default='E9,E10,E11,E12,E13')
+    p.add_argument('--parts', default='E9,E10,E11,E12')
     p.add_argument('--timing-videos', type=int, default=30, help='E12: number of videos timed per setting')
     a = p.parse_args()
     exp = experiment_from_args(a)
@@ -360,7 +269,7 @@ def main():
     out = exp.out('thesis_extra')
     os.makedirs(out, exist_ok=True)
     parts = a.parts.split(',')
-    for name, fn in [('E11', run_e11), ('E9', run_e9), ('E10', run_e10), ('E13', run_e13),
+    for name, fn in [('E11', run_e11), ('E9', run_e9), ('E10', run_e10),
                      ('E12', lambda e, o: run_e12(e, o, a.timing_videos))]:
         if name in parts:
             print(f'=== {name} ===', flush=True)

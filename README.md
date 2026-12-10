@@ -42,21 +42,20 @@ it is lower on all three metrics. The role of `w` and the source of the gain are
 ```
 pa-decode/
 ├── setup.sh                     # clone ASOT (pinned commit) + pip install
-├── run_unsupervised.sh          # full unsupervised pipeline (all steps below)
-├── run_supervised.sh            # MS-TCN++ + ASOT / PA-decode post-processing
+├── run_unsupervised.sh          # main pipeline (data, training, decoding, evaluation, mechanism, figures)
+├── run_extra.sh                 # additional analyses of the thesis (E3, E8, E9–E12)
 ├── requirements.txt
 ├── scripts/                     # command-line entry points (one per pipeline step)
 │   ├── prepare_data.py          #   0. build data/<dataset>/{features,groundTruth,mapping}
 │   ├── train_asot.py            #   1. train ASOT with the authors' code
 │   ├── decode.py                #   2. decode with the full grid (PA-decode, variants, oracles)
-│   ├── evaluate.py              #   3. 2-fold selection, metrics, bootstrap, per-seed tables, verdicts
-│   ├── analyze_mechanism.py     #   4. why PA-decode helps (decomposition, permutation, dose-response)
-│   ├── make_figures.py          #   5. qualitative bars, transport plans, sensitivity to λ
-│   ├── check_cache.py           #   Phase 1: are the v6 models / decoding files found?
-│   ├── compare_v6.py            #   Phase 1: results.json == v6 results (criterion R1)
-│   ├── evaluate_pervideo.py     #   Phase 1: Per-Video protocol
-│   ├── dump_video_stats.py      #   Phase 1: per-video statistics + re-solve check (criterion R3)
-│   └── run_supervised.py        #   supervised experiment (Table 3 of ASOT + PA-decode)
+│   ├── evaluate.py              #   3. 2-fold selection, metrics, bootstrap, per-seed tables
+│   ├── analyze_mechanism.py     #   4. mechanism analysis (one component changed at a time)
+│   ├── make_asot_style_figures.py # 5. figures of the paper and the thesis
+│   ├── run_extra_analyses.py    #   E3: post-hoc baseline
+│   ├── mechanism_f1_miou.py     #   E8: F1 / mIoU of the mechanism table
+│   ├── thesis_extra.py          #   E9–E12: proportion error, YTI background, imbalance, decoding cost
+│   └── check_cache.py           #   are the cached models / decoding files found?
 ├── src/pa_decode/
 │   ├── config.py                # all hyper-parameters, grid, pre-registered criteria
 │   ├── asot_bridge.py           # imports the authors' ASOT code (third_party/action_seg_ot)
@@ -66,16 +65,14 @@ pa-decode/
 │   ├── decode.py                # decoding grid and cached decoding
 │   ├── metrics.py               # MoF / exact-expectation F1 / mIoU (identical to the authors' metrics.py)
 │   ├── selection.py             # 2-fold selection, point estimates, bootstrap
-│   ├── report.py                # result tables, significance tests, verdicts, results.json
+│   ├── report.py                # result tables, significance tests, results.json
 │   ├── wvideo.py                # upper bound of choosing w per video
 │   ├── mechanism.py             # mechanism analysis
-│   ├── figures.py               # figures of the paper
+│   ├── figures.py               # helpers shared by the figure scripts
 │   ├── pipeline.py              # runs the cached stages in order
-│   ├── pervideo.py              # Per-Video protocol (Hungarian per video)
-│   ├── videostats.py            # per-video proportion estimates, entropy, true proportions (diagnostics)
-│   └── supervised/              # MS-TCN++ model, training, eval.py metrics, post-processing, tables
+│   └── utils.py
 ├── tests/                       # unit tests + toy data generator for smoke tests
-└── docs/
+└── docs/                        # pre-registration of the additional analyses, notebook mapping
 ```
 
 ## Installation
@@ -127,8 +124,8 @@ Run everything with `bash run_unsupervised.sh`, or run the steps one at a time. 
 python scripts/train_asot.py         # 180 ASOT models (5 settings × activities × 10 seeds)
 python scripts/decode.py             # 150 decoding configurations per (activity, seed)
 python scripts/evaluate.py           # -> results/*.csv, results/results.json
-python scripts/analyze_mechanism.py  # -> results/mechanism_*.csv, results/figures/dose.pdf
-python scripts/make_figures.py       # -> results/figures/{qual_bars,matrices,sensitivity_lambda}.pdf
+python scripts/analyze_mechanism.py  # -> results/mechanism_*.csv
+python scripts/make_asot_style_figures.py   # -> results/figures_asot_style/fig*.pdf
 ```
 
 Common options:
@@ -163,65 +160,35 @@ and 0.25 min (YTI) on a Kaggle T4 GPU.
 | PA-true-proportions | `π̂` replaced by the true dataset proportions (**uses labels**, diagnostic only) |
 | Oracle-video | true per-video proportions (**uses labels**, diagnostic only) |
 
-## Phase 1: reproduction from the v6 caches and Per-Video protocol
+## Additional analyses (reported in the thesis)
 
-`run_phase1.sh` re-uses the trained models and decoding files of the Kaggle v6 run (nothing is trained again), checks
-that this repository gives exactly the v6 numbers, adds the Per-Video protocol (second block of Table 1 of ASOT) and saves
-per-video statistics for the next method. The criteria were fixed before running; see [docs/PHASE1.md](docs/PHASE1.md).
-The Per-Video protocol is not reported in the paper.
+Pre-registered in [`docs/preregistration_extra.md`](docs/preregistration_extra.md) before they were run. They only read
+the cache of the main experiment; nothing is trained again.
 
-```bash
-V6_JSON=/path/to/pa_asot_v6_results.json bash run_phase1.sh
-```
-
-| Result | Output |
-|---|---|
-| Per-Video comparison with published methods | `results/pervideo_main.csv` |
-| Check against the authors' `trainer.test` | `results/pervideo_check_trainer.csv` |
-
-## Supervised experiment (MS-TCN++ on 50 Salads)
-
-This experiment follows Section 7.4 / Table 3 of ASOT. MS-TCN++ is trained with 3 refinement stages (MS) and
-without them (SS), on 5 splits × 3 seeds. ASOT and PA-decode are then applied as post-processing. Here `π̂` comes
-from the labels of the **training** split. The metrics are Acc, Edit and F1@{10, 25, 50}, as in MS-TCN `eval.py`.
-This experiment is not reported in the paper.
+| Part | What | Thesis | Script |
+|---|---|---|---|
+| E3 | post-hoc baseline: ASOT plan reweighted by ν/q after decoding, same grid and selection, 5 settings | Section 5.5.4, Table 5.4 | `scripts/run_extra_analyses.py` |
+| E8 | F1 and mIoU of the experiments that change one component at a time (target change, shuffled π̂, sensitivity β) | Table 5.3 | `scripts/mechanism_f1_miou.py` |
+| E9 | error of the proportion estimate (TV distance to the true proportions) | Table 5.5 | `scripts/thesis_extra.py` |
+| E10 | YTI per activity and background check (which frames change label) | Section 5.6.1 | `scripts/thesis_extra.py` |
+| E11 | imbalance of the true action proportions per dataset | Table 4.1 | `scripts/thesis_extra.py` |
+| E12 | decoding cost per video on a T4 GPU | Section 3.2.3 | `scripts/thesis_extra.py` |
 
 ```bash
-bash run_supervised.sh --data-dir /path/to/data/50salads   # MS-TCN format; downloaded from Zenodo if omitted
+bash run_extra.sh               # all of them -> results/extra/, results/thesis_extra/, results/e8_mechanism_f1_miou*.csv
+bash run_extra.sh E3,E9         # a subset
 ```
 
-## Additional experiments (reviewer requests)
-
-Pre-registered in [`docs/preregistration_extra.md`](docs/preregistration_extra.md) before they were run. These
-experiments are not reported in the paper.
-
-| Part | What | Script |
-|---|---|---|
-| E1 | segmental metrics Edit, F1@{10,25,50} (MS-TCN `eval.py`) of ASOT and PA-decode | `run_extra_analyses.py` |
-| E2 | selected configurations re-solved with 50 / 100 iterations and with the start T0 = p νᵀ | `run_extra_analyses.py` |
-| E3 | post-hoc baseline: ASOT plan reweighted by ν/q after decoding, same grid and selection | `run_extra_analyses.py` |
-| E4 | label-free selection: one configuration chosen by leave-one-dataset-out | `run_extra_analyses.py` |
-| E8 | F1 and mIoU of the one-component-at-a-time experiments (Table V: target change, shuffled π̂, sensitivity β) | `scripts/mechanism_f1_miou.py` |
-| E9–E13 | proportion error, YTI per activity and background check, dataset imbalance, decoding cost, picked configurations, failure cases | `scripts/thesis_extra.py` |
-| E6 | PA-decode on the PEOT backbone (Li, Vu & Gall, ECCV 2026), authors' code and README commands | `--backbone peot`, `run_peot.py` |
-
-```bash
-bash run_extra.sh E1,E2,E3,E4   # -> results/extra/
-bash run_extra.sh E6            # -> results_peot/ (clones derkbreeze/PEOT at commit fbc9c11 into third_party/PEOT)
-```
-
-For E6, PEOT is trained with the authors' `train.py`; the only changes (applied as text patches in
-`src/pa_decode/peot.py`) save the last-epoch checkpoint, train every activity (the script had debugging filters
-that train only one activity), read our data folder, and skip the per-epoch test evaluation except at the last epoch
-(the random stream is unchanged). `run_peot.py` checks that our decoding of each PEOT model with the authors' test
-setting reproduces the authors' own evaluation printed by `train.py`.
+Other experiments were run during the project but are not reported in the thesis (Per-Video protocol, supervised
+MS-TCN++ experiment, PEOT backbone, E1, E2, E4, E7, E13). Their code was removed from this branch and is kept in the
+git history (tag `experiments-archive`).
 
 ## Tests and smoke test
 
 ```bash
 python -m pytest -q                                   # solver and metric checks (no data)
 python tests/make_toy_data.py --out toy_data          # tiny synthetic datasets
-for s in train_asot decode evaluate analyze_mechanism make_figures; do
+for s in train_asot decode evaluate analyze_mechanism; do
   python scripts/$s.py --data-dir toy_data --cache-dir toy_cache --out-dir toy_results --quick
 done
 ```
@@ -245,8 +212,7 @@ The pipeline also checks itself while it runs:
 
 ## Acknowledgements
 
-This code builds on [ASOT](https://github.com/mingu6/action_seg_ot) (MIT License) and
-[MS-TCN2](https://github.com/sj-li/MS-TCN2). The datasets were released by their respective authors.
+This code builds on [ASOT](https://github.com/mingu6/action_seg_ot) (MIT License). The datasets were released by their respective authors.
 
 ## Citation
 

@@ -78,18 +78,6 @@ H_TOL = -0.5                      # variant - ASOT-lambda >= -0.5 MoF on FS and 
 PREF_2A = 0.3                     # prefer PA-minmax over PA-integral only if >= 0.3 MoF better on average
 D_GO = 1.0                        # per-video-w upper bound threshold
 
-# ---------------------------------------------------------------- Phase 1 (fixed before running, 2026-11-14)
-# Per-Video protocol: Hungarian matching inside every video. No new selection: every method keeps the configurations
-# picked by the 2-fold selection of the Full protocol. Reported as a secondary result; the G1 definition of the Full
-# protocol is applied to it only descriptively.
-PV_METHODS = [M_ASOT, M_ASOTL, M_PA]
-PV_PAIRS = [(M_PA, M_ASOTL), (M_PA, M_ASOT)]
-PV_G1_TOL = -0.5                  # same F1 / mIoU tolerance as G1
-PV_CHECK_TOL = 0.01               # |our Per-Video MoF/mIoU - authors' trainer.test| must be < 0.01 points
-# Reproduction of v6 from this repository (scripts/compare_v6.py and scripts/dump_video_stats.py)
-R1_TOL = 1e-6                     # with the v6 caches: every score / CI equal to v6 up to rounding
-R3_AGREE = 0.999                  # re-solved segmentations (fresh solve on GPU) agree with the cached ones on >= 99.9% of frames
-
 # Mechanism analysis (intervention on the target distribution)
 N_PERM = 5
 BETAS = [0.0, 0.25, 0.5, 0.75, 1.0]

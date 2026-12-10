@@ -1,5 +1,5 @@
-"""Phase 1 - before running anything: check that the trained models and the decoding files copied from the Kaggle v6
-output are found under the names this repository expects. A missing decoding file would be decoded again from
+"""Before running anything: check that the trained models and the decoding files copied from an earlier output
+(e.g. a Kaggle notebook) are found under the names this repository expects. A missing decoding file would be decoded again from
 scratch (several hours on a T4), so run this first.
 
     python scripts/check_cache.py --cache-dir cache
@@ -37,7 +37,7 @@ def main():
         dec_dir = os.path.join(exp.cache_dir, 'decode')
         have = sorted(os.listdir(dec_dir))[:6] if os.path.isdir(dec_dir) else []
         print('Files present in', dec_dir, ':', have)
-        print('If the names differ only in the last 8 characters (hash), the configuration differs from v6: do NOT run '
+        print('If the names differ only in the last 8 characters (hash), the configuration differs from the cache: do NOT run '
               'decode.py; send the two lists above.')
         sys.exit(1)
     print('OK: all models and decoding files are in place; nothing will be trained or decoded again.')

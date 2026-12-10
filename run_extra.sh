@@ -1,17 +1,18 @@
 #!/bin/bash
-# Additional experiments pre-registered in docs/preregistration_extra.md (run after run_unsupervised.sh).
-# Usage: bash run_extra.sh E1,E2,E3,E4      # analyses from the cache of the main experiment
-#        bash run_extra.sh E6               # PEOT backbone (needs internet once to clone PEOT)
+# Additional analyses reported in the thesis (pre-registered in docs/preregistration_extra.md). Run after
+# run_unsupervised.sh; they only read the cache of the main experiment (nothing is trained again).
+# Usage: bash run_extra.sh                  # E3, E8, E9-E12
+#        bash run_extra.sh E3,E9            # a subset
 set -e
-PARTS=${1:-E1,E2,E3,E4}
-ARGS="--data-dir data --cache-dir cache"
-if [[ $PARTS == *E1* || $PARTS == *E2* || $PARTS == *E3* || $PARTS == *E4* ]]; then
-    python scripts/run_extra_analyses.py $ARGS --out-dir results --parts $(echo $PARTS | tr ',' '\n' | grep -E '^E[1-4]$' | paste -sd,)
+PARTS=${1:-E3,E8,E9,E10,E11,E12}
+ARGS="--data-dir data --cache-dir cache --out-dir results"
+if [[ ,$PARTS, == *,E3,* ]]; then
+    python scripts/run_extra_analyses.py $ARGS --parts E3          # post-hoc baseline (Table 5.4)
 fi
-if [[ $PARTS == *E6* ]]; then
-    P="--backbone peot --datasets FSeval,desktop_assembly,YTI,Breakfast --data-dir data --cache-dir cache_peot --out-dir results_peot"
-    python scripts/train_asot.py $P
-    python scripts/decode.py     $P
-    python scripts/evaluate.py   $P
-    python scripts/run_peot.py   $P
+if [[ ,$PARTS, == *,E8,* ]]; then
+    python scripts/mechanism_f1_miou.py $ARGS                      # F1 / mIoU of the mechanism table (Table 5.3)
+fi
+TE=$(echo $PARTS | tr ',' '\n' | grep -E '^E(9|1[0-2])$' | paste -sd, || true)
+if [ -n "$TE" ]; then
+    python scripts/thesis_extra.py $ARGS --parts $TE               # Table 4.1, Table 5.5, YTI background, decoding cost
 fi
