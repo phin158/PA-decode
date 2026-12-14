@@ -14,7 +14,8 @@ from .asot_bridge import asot
 from .config import TAU_MM
 
 
-def segment_asot_pa(cost_matrix, dy_target, lambda_actions, eps, alpha, radius, n_iters=(25, 1)):
+def segment_asot_pa(cost_matrix, dy_target, lambda_actions, eps, alpha, radius, n_iters=(25, 1),
+                    return_internal=False):
     B, N, K = cost_matrix.shape
     dev = cost_matrix.device
     dx = torch.ones((B, N, 1), device=dev) / N
@@ -33,7 +34,7 @@ def segment_asot_pa(cost_matrix, dy_target, lambda_actions, eps, alpha, radius, 
         T /= T.sum(dim=2, keepdim=True)
         T = torch.nan_to_num(T, posinf=0., neginf=0.)
         T = T * dx
-    return T * N
+    return (T * N, T) if return_internal else T * N
 
 
 def nu_int(pihat, K):

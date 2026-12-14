@@ -183,6 +183,19 @@ Other experiments were run during the project but are not reported in the thesis
 MS-TCN++ experiment, PEOT backbone, E1, E2, E4, E7, E13). Their code was removed from this branch and is kept in the
 git history (tag `experiments-archive`).
 
+## Dual Potential Analysis (first-order mechanism)
+
+After the normal model/decode caches are available, run:
+
+```bash
+python scripts/analyze_dual_potential.py --datasets FSeval,FS,desktop_assembly,Breakfast,YTI
+```
+
+This re-solves each video at the cross-validated PA configuration, estimates the column KKT potential from the
+solver's gradient field, and reports additive-fit and exponential-tilt stationarity diagnostics. See
+[`docs/DUAL_POTENTIAL_ANALYSIS.md`](docs/DUAL_POTENTIAL_ANALYSIS.md) for the derivation, outputs, and limitations.
+It is a diagnostic of finite-iteration solver plans, not an exact dual certificate.
+
 ## Tests and smoke test
 
 ```bash
